@@ -435,7 +435,7 @@ private fun NovaBrowserApp(
                     }
                 }
 
-                AnimatedVisibility(
+                FloatingControlsVisibility(
                     visible = tabGridVisible,
                     modifier = Modifier.fillMaxSize().zIndex(12f),
                     enter = fadeIn(tween(190)) + scaleIn(initialScale = 0.965f, animationSpec = tween(260)) +
