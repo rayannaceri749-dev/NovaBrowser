@@ -704,7 +704,8 @@ private fun OnboardingWizard(
     ) {
     Box(
         Modifier.fillMaxSize()
-            .background(Color.Black.copy(alpha = if (dark) 0.38f else 0.26f)),
+            .background(Color.Black.copy(alpha = if (dark) 0.38f else 0.26f))
+            .clickable(onClick = {}),
         contentAlignment = Alignment.Center
     ) {
         GlassPanel(
