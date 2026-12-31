@@ -409,8 +409,34 @@ private fun NovaBrowserApp(
 
             // The page occupies the full content area; glass controls float above it.
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    tabGridVisible -> TabsGrid(
+                if (!tabGridVisible) {
+                    when {
+                        selectedTab.url.isBlank() -> StartPage(
+                            accent = accent,
+                            dark = dark,
+                            onSearch = { searchExpanded = true }
+                        )
+                        else -> key(selectedTab.id) {
+                            BrowserWebView(
+                                tab = selectedTab,
+                                privateMode = privateMode,
+                                onPageVisited = { title, url ->
+                                    if (!privateMode) BrowserStorage.addHistory(context, title, url)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = tabGridVisible,
+                    modifier = Modifier.fillMaxSize().zIndex(12f),
+                    enter = fadeIn(tween(190)) + scaleIn(initialScale = 0.965f, animationSpec = tween(260)) +
+                        slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 26 },
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.975f, animationSpec = tween(180)) +
+                        slideOutVertically(tween(210)) { it / 30 }
+                ) {
+                    TabsGrid(
                         tabs = tabs,
                         selectedId = selectedTabId,
                         accent = accent,
@@ -419,20 +445,6 @@ private fun NovaBrowserApp(
                         onClose = ::closeTab,
                         onAdd = ::newTab
                     )
-                    selectedTab.url.isBlank() -> StartPage(
-                        accent = accent,
-                        dark = dark,
-                        onSearch = { searchExpanded = true }
-                    )
-                    else -> key(selectedTab.id) {
-                        BrowserWebView(
-                            tab = selectedTab,
-                            privateMode = privateMode,
-                            onPageVisited = { title, url ->
-                                if (!privateMode) BrowserStorage.addHistory(context, title, url)
-                            }
-                        )
-                    }
                 }
 
                 selectedTab.errorMessage?.let { message ->
@@ -516,8 +528,8 @@ private fun NovaBrowserApp(
             }
         }
 
-        if (!onboardingCompleted && !privateMode) {
-            OnboardingWizard(
+        OnboardingWizard(
+                visible = !onboardingCompleted && !privateMode,
                 step = onboardingStep,
                 appearanceChoice = appearanceChoice,
                 dark = dark,
@@ -528,7 +540,6 @@ private fun NovaBrowserApp(
                 onSkip = ::finishOnboarding,
                 onFinish = ::finishOnboarding
             )
-        }
 
         AnimatedVisibility(
             visible = menuExpanded && !searchExpanded,
@@ -668,6 +679,7 @@ private fun NovaBrowserApp(
  
 @Composable
 private fun OnboardingWizard(
+    visible: Boolean,
     step: Int,
     appearanceChoice: String,
     dark: Boolean,
@@ -679,8 +691,16 @@ private fun OnboardingWizard(
     onFinish: () -> Unit
 ) {
     val foreground = if (dark) Color.White else Color(0xFF202033)
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier.fillMaxSize().zIndex(60f),
+        enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = tween(280)) +
+            slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 24 },
+        exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.97f, animationSpec = tween(190)) +
+            slideOutVertically(tween(220)) { it / 28 }
+    ) {
     Box(
-        Modifier.fillMaxSize().zIndex(60f)
+        Modifier.fillMaxSize()
             .background(Color.Black.copy(alpha = if (dark) 0.38f else 0.26f)),
         contentAlignment = Alignment.Center
     ) {
@@ -769,6 +789,7 @@ private fun OnboardingWizard(
                 }
             }
         }
+    }
     }
 }
 
