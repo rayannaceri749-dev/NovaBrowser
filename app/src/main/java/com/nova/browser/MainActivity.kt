@@ -544,6 +544,8 @@ private fun NovaBrowserApp(
 private fun FloatingControlsVisibility(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    enter: androidx.compose.animation.EnterTransition = fadeIn(tween(220)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 2 },
+    exit: androidx.compose.animation.ExitTransition = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 2 },
     content: @Composable () -> Unit
 ) {
     // Keep this top-level call outside ColumnScope/RowScope receivers so
@@ -551,8 +553,8 @@ private fun FloatingControlsVisibility(
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 2 },
-        exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 2 }
+        enter = enter,
+        exit = exit
     ) {
         content()
     }
