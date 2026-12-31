@@ -372,7 +372,11 @@ private fun NovaBrowserApp(
             menuExpanded -> menuExpanded = false
         }
     }
-    BackHandler(enabled = !searchExpanded && !tabGridVisible && !bookmarksVisible && !historyVisible && !settingsVisible && selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true) {
+    BackHandler(
+        enabled = !isFullScreen && onboardingCompleted && !searchExpanded && !tabGridVisible &&
+            !bookmarksVisible && !historyVisible && !settingsVisible && !menuExpanded &&
+            selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true
+    ) {
         selectedTab.webView?.goBack()
     }
 
