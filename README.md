@@ -29,7 +29,7 @@ La interfaz nativa no está hecha en HTML. El motor WebView muestra el contenido
 
 Requisitos configurados en este proyecto:
 - JDK 17
-- Android SDK Platform 37
+- Android SDK Platform 36
 - Android Build Tools 36.0.0
 - Gradle 9.6.0
 - Android Gradle Plugin 9.4.1
