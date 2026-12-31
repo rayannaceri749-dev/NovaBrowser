@@ -148,9 +148,9 @@ import dev.chrisbanes.haze.glass.GlassOptics
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.hazeGlass
 
-private class BrowserTab(val id: Long) {
 private val LocalNovaHazeState = staticCompositionLocalOf<HazeState?> { null }
 
+private class BrowserTab(val id: Long) {
     var title by mutableStateOf("Nueva pestaña")
     var url by mutableStateOf("")
     var progress by mutableIntStateOf(0)
@@ -454,11 +454,6 @@ private fun NovaBrowserApp(
                     }
                 }
 
-                /* Floating controls are drawn as siblings of the Haze source below. */
-                if (isFullScreen) {
-                    // The WebView now fills the entire window; the exit control is overlaid outside this source.
-                }
-
             }
         }
 
@@ -534,9 +529,16 @@ private fun NovaBrowserApp(
             )
         }
 
-        if (menuExpanded && !searchExpanded) {
-            Box(Modifier.fillMaxSize().zIndex(20f)) {
-                Box(Modifier.fillMaxSize().clickable { menuExpanded = false })
+        AnimatedVisibility(
+            visible = menuExpanded && !searchExpanded,
+            modifier = Modifier.fillMaxSize().zIndex(20f),
+            enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.93f, animationSpec = tween(220)) +
+                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 22 },
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.95f, animationSpec = tween(150)) +
+                slideOutVertically(tween(160)) { it / 24 }
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.10f)).clickable { menuExpanded = false })
                 GlassPanel(
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 166.dp).width(258.dp),
                     tint = if (privateMode) Color(0xFF777A91) else accent,
@@ -615,44 +617,185 @@ private fun NovaBrowserApp(
             )
         }
 
-        if (bookmarksVisible) {
-            EntryDialog(
-                title = "Marcadores",
-                entries = bookmarkEntries,
-                emptyText = if (privateMode) "No se guardan marcadores en modo incógnito" else "Todavía no tienes marcadores",
-                onDismiss = { bookmarksVisible = false },
-                onOpen = { entry -> bookmarksVisible = false; navigate(entry.url) },
-                onDelete = { entry -> BrowserStorage.removeBookmark(context, entry.url); bookmarksRefresh++ }
-            )
-        }
-        if (historyVisible) {
-            EntryDialog(
-                title = "Historial",
-                entries = historyEntries,
-                emptyText = "No hay páginas recientes",
-                onDismiss = { historyVisible = false },
-                onOpen = { entry -> historyVisible = false; navigate(entry.url) },
-                onDelete = null,
-                onClear = { BrowserStorage.clearHistory(context); historyRefresh++ }
-            )
-        }
-        if (settingsVisible) {
-            AlertDialog(
-                onDismissRequest = { settingsVisible = false },
-                containerColor = if (dark) Color(0xFF202233) else Color(0xFFFDFDFF),
-                title = { Text("Nova Browser", color = foreground, fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Versión 1.0.0 · Primera compilación", color = foreground)
-                        Text("Buscador predeterminado: Google", color = foreground.copy(alpha = 0.72f))
-                        Text("Los controles y menús son nativos. Las páginas se muestran mediante Android System WebView.", color = foreground.copy(alpha = 0.72f), fontSize = 12.sp)
-                        Text("Los colores de la interfaz se adaptan al color del tema declarado por la página o a sus fondos visibles.", color = foreground.copy(alpha = 0.72f), fontSize = 12.sp)
-                    }
-                },
-                confirmButton = { TextButton(onClick = { settingsVisible = false }) { Text("Cerrar") } }
-            )
+        EntryDialog(
+            visible = bookmarksVisible,
+            title = "Marcadores",
+            entries = bookmarkEntries,
+            emptyText = if (privateMode) "No se guardan marcadores en modo incógnito" else "Todavía no tienes marcadores",
+            accent = accent,
+            dark = dark,
+            onDismiss = { bookmarksVisible = false },
+            onOpen = { entry -> bookmarksVisible = false; navigate(entry.url) },
+            onDelete = { entry -> BrowserStorage.removeBookmark(context, entry.url); bookmarksRefresh++ }
+        )
+        EntryDialog(
+            visible = historyVisible,
+            title = "Historial",
+            entries = historyEntries,
+            emptyText = "No hay páginas recientes",
+            accent = accent,
+            dark = dark,
+            onDismiss = { historyVisible = false },
+            onOpen = { entry -> historyVisible = false; navigate(entry.url) },
+            onDelete = null,
+            onClear = { BrowserStorage.clearHistory(context); historyRefresh++ }
+        )
+        GlassDialogOverlay(
+            visible = settingsVisible,
+            title = "Nova Browser",
+            accent = accent,
+            dark = dark,
+            onDismiss = { settingsVisible = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Versión 1.0.0 · Primera compilación", color = foreground)
+                Text("Buscador predeterminado: Google", color = foreground.copy(alpha = 0.72f))
+                Text("Apariencia: " + when (appearanceChoice) {
+                    "light" -> "Clara"
+                    "dark" -> "Oscura"
+                    else -> "Seguir el sistema"
+                }, color = foreground.copy(alpha = 0.72f))
+                Text("Las páginas se muestran mediante Android System WebView. El color de Nova Browser se adapta al tema de cada página.", color = foreground.copy(alpha = 0.72f), fontSize = 12.sp)
+                TextButton(onClick = { settingsVisible = false }) { Text("Listo", color = accent) }
+            }
         }
     }
+    }
+}
+
+
+ 
+@Composable
+private fun OnboardingWizard(
+    step: Int,
+    appearanceChoice: String,
+    dark: Boolean,
+    accent: Color,
+    onAppearanceChange: (String) -> Unit,
+    onNext: () -> Unit,
+    onBack: () -> Unit,
+    onSkip: () -> Unit,
+    onFinish: () -> Unit
+) {
+    val foreground = if (dark) Color.White else Color(0xFF202033)
+    Box(
+        Modifier.fillMaxSize().zIndex(60f)
+            .background(Color.Black.copy(alpha = if (dark) 0.38f else 0.26f)),
+        contentAlignment = Alignment.Center
+    ) {
+        GlassPanel(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+            tint = accent,
+            dark = dark,
+            stronger = true,
+            liquidGlass = true,
+            cornerRadius = 32.dp
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("NOVA BROWSER", color = foreground.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onSkip) { Text("Omitir", color = accent) }
+                }
+                Crossfade(targetState = step, animationSpec = tween(220), label = "welcome-setup-step") { page ->
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        when (page) {
+                            0 -> {
+                                Box(
+                                    Modifier.size(76.dp).clip(RoundedCornerShape(25.dp))
+                                        .background(Brush.linearGradient(listOf(accent, Color(0xFFB36BFA), Color(0xFF4E9DFF)))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("N", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Black)
+                                }
+                                Spacer(Modifier.height(20.dp))
+                                Text("¡Bienvenido!", color = foreground, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(9.dp))
+                                Text(
+                                    "Este es Nova Browser. Un navegador sencillo, rápido y con una interfaz de cristal que se adapta a las páginas.",
+                                    color = foreground.copy(alpha = 0.70f),
+                                    fontSize = 14.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                            1 -> {
+                                Icon(Icons.Filled.Palette, contentDescription = null, tint = accent, modifier = Modifier.size(46.dp))
+                                Spacer(Modifier.height(17.dp))
+                                Text("Elige tu apariencia", color = foreground, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(8.dp))
+                                Text("Puedes usar el tema del sistema o elegir uno para Nova Browser.", color = foreground.copy(alpha = 0.70f), fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Spacer(Modifier.height(18.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SetupAppearanceOption("Sistema", "system", appearanceChoice, accent, dark, Modifier.weight(1f), onAppearanceChange)
+                                    SetupAppearanceOption("Claro", "light", appearanceChoice, accent, dark, Modifier.weight(1f), onAppearanceChange)
+                                    SetupAppearanceOption("Oscuro", "dark", appearanceChoice, accent, dark, Modifier.weight(1f), onAppearanceChange)
+                                }
+                            }
+                            else -> {
+                                Icon(Icons.Filled.Shield, contentDescription = null, tint = accent, modifier = Modifier.size(48.dp))
+                                Spacer(Modifier.height(17.dp))
+                                Text("Tu navegación, bajo control", color = foreground, fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Spacer(Modifier.height(9.dp))
+                                Text(
+                                    "Tus marcadores y el historial se guardan en el dispositivo. Para una sesión que no se añada al historial de Nova Browser, usa una pestaña de incógnito.",
+                                    color = foreground.copy(alpha = 0.70f),
+                                    fontSize = 13.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                                Spacer(Modifier.height(13.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Configuración lista", color = foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (step > 0) TextButton(onClick = onBack) { Text("Atrás", color = foreground.copy(alpha = 0.78f)) }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = if (step >= 2) onFinish else onNext) {
+                        Text(if (step >= 2) "Empezar" else "Siguiente", color = accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupAppearanceOption(
+    label: String,
+    value: String,
+    selected: String,
+    accent: Color,
+    dark: Boolean,
+    modifier: Modifier,
+    onSelect: (String) -> Unit
+) {
+    GlassPanel(
+        modifier = modifier.height(62.dp).clickable { onSelect(value) },
+        tint = accent,
+        dark = dark,
+        stronger = selected == value,
+        cornerRadius = 16.dp
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                color = if (dark) Color.White else Color(0xFF202033),
+                fontSize = 12.sp,
+                fontWeight = if (selected == value) FontWeight.Bold else FontWeight.Medium
+            )
+        }
     }
 }
 
@@ -1104,7 +1247,7 @@ private fun SearchOverlay(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(
                 listOf(
-                    if (dark) Color(0xF710111B) else Color(0xF7F1F2FA),
+                    if (dark) Color(0xC910111B) else Color(0xC9F1F2FA),
                     if (privateMode) Color(0xFF171824) else accent.copy(alpha = if (dark) .17f else .10f),
                     if (dark) Color(0xFF10111B) else Color(0xFFF4F5FA)
                 )
@@ -1181,40 +1324,118 @@ private fun SearchOverlay(
 
 @Composable
 private fun EntryDialog(
+    visible: Boolean,
     title: String,
     entries: List<BrowserEntry>,
     emptyText: String,
+    accent: Color,
+    dark: Boolean,
     onDismiss: () -> Unit,
     onOpen: (BrowserEntry) -> Unit,
     onDelete: ((BrowserEntry) -> Unit)?,
     onClear: (() -> Unit)? = null
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = {
-            if (entries.isEmpty()) {
-                Text(emptyText)
-            } else {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 430.dp)) {
-                    items(entries, key = { it.url }) { entry ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable { onOpen(entry) }.padding(vertical = 6.dp)) {
-                                Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                                Text(entry.url, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, color = Color.Gray)
-                            }
-                            if (onDelete != null) IconButton(onClick = { onDelete(entry) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = Color.Gray, modifier = Modifier.size(18.dp))
+    GlassDialogOverlay(
+        visible = visible,
+        title = title,
+        accent = accent,
+        dark = dark,
+        onDismiss = onDismiss
+    ) {
+        if (entries.isEmpty()) {
+            Text(emptyText, color = if (dark) Color.White.copy(alpha = 0.78f) else Color(0xFF26283A))
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                items(entries, key = { it.url }) { entry ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(entry) }.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                entry.title,
+                                color = if (dark) Color.White else Color(0xFF202033),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                entry.url,
+                                color = if (dark) Color.White.copy(alpha = 0.58f) else Color.DarkGray,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 10.sp
+                            )
+                        }
+                        if (onDelete != null) {
+                            IconButton(onClick = { onDelete(entry) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = if (dark) Color.White.copy(alpha = 0.70f) else Color.DarkGray, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
-        dismissButton = if (onClear != null && entries.isNotEmpty()) ({ TextButton(onClick = onClear) { Text("Borrar historial") } }) else null
-    )
+        }
+        if (onClear != null && entries.isNotEmpty()) {
+            TextButton(onClick = onClear) { Text("Borrar historial", color = accent) }
+        }
+    }
 }
+
+@Composable
+private fun GlassDialogOverlay(
+    visible: Boolean,
+    title: String,
+    accent: Color,
+    dark: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier.fillMaxSize().zIndex(40f),
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f, animationSpec = tween(240)) +
+            slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 18 },
+        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.96f, animationSpec = tween(170)) +
+            slideOutVertically(tween(180)) { it / 20 }
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (dark) 0.36f else 0.20f))
+                    .clickable(onClick = onDismiss)
+            )
+            GlassPanel(
+                modifier = Modifier.align(Alignment.Center).padding(22.dp).fillMaxWidth().heightIn(max = 650.dp),
+                tint = accent,
+                dark = dark,
+                stronger = true,
+                liquidGlass = true,
+                cornerRadius = 28.dp
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            title,
+                            color = if (dark) Color.White else Color(0xFF202033),
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cerrar", tint = if (dark) Color.White else Color.DarkGray)
+                        }
+                    }
+                    content()
+                }
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun GlassPanel(
