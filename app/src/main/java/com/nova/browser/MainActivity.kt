@@ -1442,7 +1442,13 @@ private fun GlassDialogOverlay(
                     .clickable(onClick = onDismiss)
             )
             GlassPanel(
-                modifier = Modifier.align(Alignment.Center).padding(22.dp).fillMaxWidth().heightIn(max = 650.dp),
+                modifier = Modifier.align(Alignment.Center).padding(22.dp).fillMaxWidth()
+                    .heightIn(max = 650.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
                 tint = accent,
                 dark = dark,
                 stronger = true,
