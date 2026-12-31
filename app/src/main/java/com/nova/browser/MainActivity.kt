@@ -439,7 +439,8 @@ private fun NovaBrowserApp(
                     GlassPanel(
                         modifier = Modifier.align(Alignment.Center).padding(24.dp).fillMaxWidth(),
                         tint = accent,
-                        dark = dark
+                        dark = dark,
+                        liquidGlass = true
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(22.dp)) {
                             Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = accent, modifier = Modifier.size(28.dp))
@@ -786,7 +787,8 @@ private fun SetupAppearanceOption(
         tint = accent,
         dark = dark,
         stronger = selected == value,
-        cornerRadius = 16.dp
+        cornerRadius = 16.dp,
+        liquidGlass = true
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -842,7 +844,8 @@ private fun TabStrip(
                     modifier = Modifier.height(38.dp).width(if (selected) 150.dp else 130.dp).animateContentSize(tween(240, easing = FastOutSlowInEasing)).clickable { onSelect(tab.id) },
                     tint = if (selected) accent else Color.Gray,
                     dark = dark,
-                    stronger = selected
+                    stronger = selected,
+                    liquidGlass = true
                 ) {
                     Row(Modifier.fillMaxSize().padding(start = 11.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -865,7 +868,8 @@ private fun TabStrip(
             modifier = Modifier.size(37.dp).clickable(onClick = onShowGrid),
             tint = accent,
             dark = dark,
-            cornerRadius = 10.dp
+            cornerRadius = 10.dp,
+            liquidGlass = true
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(tabs.size.toString(), color = if (dark) Color.White else Color.DarkGray, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -902,7 +906,8 @@ private fun StartPage(accent: Color, dark: Boolean, onSearch: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(58.dp).clickable(onClick = onSearch),
             tint = accent,
             dark = dark,
-            stronger = true
+            stronger = true,
+            liquidGlass = true
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = accent)
@@ -1186,7 +1191,8 @@ private fun TabsGrid(
                     modifier = Modifier.fillMaxWidth().height(190.dp).clickable { onSelect(tab.id) },
                     tint = tab.themeColor,
                     dark = dark,
-                    stronger = tab.id == selectedId
+                    stronger = tab.id == selectedId,
+                    liquidGlass = true
                 ) {
                     Column(Modifier.fillMaxSize().padding(9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1210,7 +1216,8 @@ private fun TabsGrid(
                 GlassPanel(
                     modifier = Modifier.fillMaxWidth().height(190.dp).clickable(onClick = onAdd),
                     tint = accent,
-                    dark = dark
+                    dark = dark,
+                    liquidGlass = true
                 ) {
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Icon(Icons.Filled.Add, contentDescription = null, tint = accent, modifier = Modifier.size(34.dp))
@@ -1465,7 +1472,7 @@ private fun GlassPanel(
             edgeShadow(Color.Black.copy(alpha = if (dark) 0.28f else 0.18f))
             // Remove the hard grey/black outline that looked like a flat border.
             edgeOutline(Color.Transparent, 0.dp)
-            rimHighlight(if (dark) 0.42f else 0.58f, 1.4.dp, 0.12f)
+            rimHighlight(0f, 0.dp, 0f)
             chromaticAberrationStrength(if (stronger) 0.13f else 0.08f)
             edgeSoftness(10.dp)
         }
