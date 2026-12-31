@@ -25,6 +25,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -78,6 +81,12 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -93,6 +102,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
@@ -125,9 +136,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.chrisbanes.haze.HazeFeatureFlags
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.glass.GlassOptics
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.hazeGlass
 
 private class BrowserTab(val id: Long) {
+private val LocalNovaHazeState = staticCompositionLocalOf<HazeState?> { null }
+
     var title by mutableStateOf("Nueva pestaña")
     var url by mutableStateOf("")
     var progress by mutableIntStateOf(0)
@@ -155,6 +178,8 @@ private object IncognitoWebViewProfile {
 
 open class BrowserActivity(private val privateMode: Boolean) : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Enable the native same-window backdrop path where Android supports it.
+        HazeFeatureFlags.isPlatformBackdropEnabled = true
         if (privateMode && android.os.Build.VERSION.SDK_INT >= 28) {
             IncognitoWebViewProfile.configureBeforeFirstWebView()
         }
@@ -209,6 +234,18 @@ private fun NovaBrowserApp(
     onClosePrivate: () -> Unit
 ) {
     val context = LocalContext.current
+    val preferences = remember(context) {
+        context.getSharedPreferences("nova_browser_preferences", Context.MODE_PRIVATE)
+    }
+    val hazeState = rememberHazeState()
+    var onboardingCompleted by remember(privateMode) {
+        mutableStateOf(privateMode || preferences.getBoolean("first_run_complete", false))
+    }
+    var onboardingStep by remember { mutableIntStateOf(0) }
+    var appearanceChoice by remember {
+        mutableStateOf(preferences.getString("appearance_mode", "system") ?: "system")
+    }
+    var isFullScreen by remember { mutableStateOf(false) }
     val tabs = remember { mutableStateListOf(BrowserTab(1L)) }
     var nextTabId by remember { mutableLongStateOf(2L) }
     var selectedTabId by remember { mutableLongStateOf(1L) }
@@ -244,11 +281,46 @@ private fun NovaBrowserApp(
         }
     }
 
-    val dark = privateMode || androidx.compose.foundation.isSystemInDarkTheme()
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val dark = privateMode || when (appearanceChoice) {
+        "light" -> false
+        "dark" -> true
+        else -> systemDark
+    }
     val fallbackAccent = if (privateMode) Color(0xFF72758C) else Color(0xFF7167E8)
     val accent = selectedTab.themeColor.takeIf { selectedTab.url.isNotBlank() } ?: fallbackAccent
     val pageBackground = if (dark) Color(0xFF10111B) else Color(0xFFF4F5FA)
     val foreground = if (dark) Color(0xFFF5F5FA) else Color(0xFF171827)
+
+    LaunchedEffect(isFullScreen) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        val controller = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+        if (isFullScreen) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    DisposableEffect(context) {
+        onDispose {
+            (context as? Activity)?.let { activity ->
+                WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    fun finishOnboarding() {
+        preferences.edit()
+            .putBoolean("first_run_complete", true)
+            .putString("appearance_mode", appearanceChoice)
+            .apply()
+        onboardingCompleted = true
+        onboardingStep = 0
+    }
 
     fun newTab() {
         val tab = BrowserTab(nextTabId++)
@@ -286,8 +358,9 @@ private fun NovaBrowserApp(
         tabGridVisible = false
     }
 
-    BackHandler(enabled = searchExpanded || tabGridVisible || bookmarksVisible || historyVisible || settingsVisible || menuExpanded) {
+    BackHandler(enabled = isFullScreen || searchExpanded || tabGridVisible || bookmarksVisible || historyVisible || settingsVisible || menuExpanded) {
         when {
+            isFullScreen -> isFullScreen = false
             searchExpanded -> searchExpanded = false
             tabGridVisible -> tabGridVisible = false
             bookmarksVisible -> bookmarksVisible = false
@@ -300,6 +373,7 @@ private fun NovaBrowserApp(
         selectedTab.webView?.goBack()
     }
 
+    CompositionLocalProvider(LocalNovaHazeState provides hazeState) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -317,11 +391,12 @@ private fun NovaBrowserApp(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    top = if (isFullScreen) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                    bottom = if (isFullScreen) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 )
+                .hazeSource(hazeState)
         ) {
-            TabStrip(
+            if (!isFullScreen) TabStrip(
                 tabs = tabs,
                 selectedTabId = selectedTabId,
                 accent = accent,
@@ -379,44 +454,84 @@ private fun NovaBrowserApp(
                     }
                 }
 
-                FloatingControlsVisibility(
-                    visible = !searchExpanded && !tabGridVisible && !bookmarksVisible && !historyVisible && !settingsVisible,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                    enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 2 },
-                    exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 2 }
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                        AddressCapsule(
-                            text = selectedTab.url.ifBlank { if (privateMode) "Buscar en modo incógnito" else "Buscar o escribir una dirección" },
-                            accent = accent,
-                            dark = dark,
-                            privateMode = privateMode,
-                            onClick = { searchExpanded = true }
-                        )
-                        Spacer(Modifier.height(9.dp))
-                        BottomToolbar(
-                            accent = accent,
-                            dark = dark,
-                            canGoBack = selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true,
-                            canGoForward = selectedTab.webView?.canGoForward() == true,
-                            isBookmarked = !privateMode && bookmarkEntries.any { it.url == selectedTab.url },
-                            onBack = { selectedTab.webView?.goBack() },
-                            onForward = { selectedTab.webView?.goForward() },
-                            onNewTab = ::newTab,
-                            onBookmark = {
-                                if (privateMode) {
-                                    Toast.makeText(context, "Los marcadores no se guardan en modo incógnito", Toast.LENGTH_SHORT).show()
-                                } else if (selectedTab.url.isNotBlank()) {
-                                    BrowserStorage.addBookmark(context, selectedTab.title, selectedTab.url)
-                                    bookmarksRefresh++
-                                    Toast.makeText(context, "Marcador guardado", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onMenu = { menuExpanded = true }
-                        )
-                    }
+                /* Floating controls are drawn as siblings of the Haze source below. */
+                if (isFullScreen) {
+                    // The WebView now fills the entire window; the exit control is overlaid outside this source.
+                }
+
+            }
+        }
+
+        FloatingControlsVisibility(
+            visible = !isFullScreen && onboardingCompleted && !searchExpanded && !tabGridVisible && !bookmarksVisible && !historyVisible && !settingsVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+            enter = fadeIn(tween(240)) + slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(220)) { it / 2 }
+        ) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                AddressCapsule(
+                    text = selectedTab.url.ifBlank { if (privateMode) "Buscar en modo incógnito" else "Buscar o escribir una dirección" },
+                    accent = accent,
+                    dark = dark,
+                    privateMode = privateMode,
+                    onClick = { searchExpanded = true }
+                )
+                Spacer(Modifier.height(9.dp))
+                BottomToolbar(
+                    accent = accent,
+                    dark = dark,
+                    canGoBack = selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true,
+                    canGoForward = selectedTab.webView?.canGoForward() == true,
+                    isBookmarked = !privateMode && bookmarkEntries.any { it.url == selectedTab.url },
+                    canGoFullscreen = selectedTab.url.isNotBlank(),
+                    isFullScreen = isFullScreen,
+                    onBack = { selectedTab.webView?.goBack() },
+                    onForward = { selectedTab.webView?.goForward() },
+                    onNewTab = ::newTab,
+                    onBookmark = {
+                        if (privateMode) {
+                            Toast.makeText(context, "Los marcadores no se guardan en modo incógnito", Toast.LENGTH_SHORT).show()
+                        } else if (selectedTab.url.isNotBlank()) {
+                            BrowserStorage.addBookmark(context, selectedTab.title, selectedTab.url)
+                            bookmarksRefresh++
+                            Toast.makeText(context, "Marcador guardado", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onFullscreen = { isFullScreen = !isFullScreen },
+                    onMenu = { menuExpanded = true }
+                )
+            }
+        }
+
+        if (isFullScreen) {
+            GlassPanel(
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp).size(48.dp)
+                    .clickable { isFullScreen = false },
+                tint = accent,
+                dark = dark,
+                stronger = true,
+                liquidGlass = true,
+                cornerRadius = 16.dp
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.FullscreenExit, contentDescription = "Salir de pantalla completa", tint = foreground)
                 }
             }
+        }
+
+        if (!onboardingCompleted && !privateMode) {
+            OnboardingWizard(
+                step = onboardingStep,
+                appearanceChoice = appearanceChoice,
+                dark = dark,
+                accent = accent,
+                onAppearanceChange = { appearanceChoice = it },
+                onNext = { onboardingStep = (onboardingStep + 1).coerceAtMost(2) },
+                onBack = { onboardingStep = (onboardingStep - 1).coerceAtLeast(0) },
+                onSkip = ::finishOnboarding,
+                onFinish = ::finishOnboarding
+            )
         }
 
         if (menuExpanded && !searchExpanded) {
@@ -426,7 +541,8 @@ private fun NovaBrowserApp(
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 166.dp).width(258.dp),
                     tint = if (privateMode) Color(0xFF777A91) else accent,
                     dark = dark,
-                    stronger = true
+                    stronger = true,
+                    liquidGlass = true
                 ) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         BrowserMenuRow(Icons.Filled.Tab, "Pestañas abiertas", dark) {
@@ -536,6 +652,7 @@ private fun NovaBrowserApp(
                 confirmButton = { TextButton(onClick = { settingsVisible = false }) { Text("Cerrar") } }
             )
         }
+    }
     }
 }
 
@@ -793,7 +910,8 @@ private fun AddressCapsule(text: String, accent: Color, dark: Boolean, privateMo
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(53.dp).clickable(onClick = onClick),
         tint = if (privateMode) Color(0xFF64677E) else accent,
         dark = dark,
-        stronger = true
+        stronger = true,
+        liquidGlass = true
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (privateMode) Icons.Filled.Lock else Icons.Filled.Search, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
@@ -818,23 +936,34 @@ private fun BottomToolbar(
     canGoBack: Boolean,
     canGoForward: Boolean,
     isBookmarked: Boolean,
+    canGoFullscreen: Boolean,
+    isFullScreen: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onNewTab: () -> Unit,
     onBookmark: () -> Unit,
+    onFullscreen: () -> Unit,
     onMenu: () -> Unit
 ) {
     GlassPanel(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(59.dp),
         tint = accent,
         dark = dark,
-        stronger = true
+        stronger = true,
+        liquidGlass = true
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             ToolbarButton(Icons.Filled.ArrowBack, "Atrás", dark, enabled = canGoBack, onClick = onBack)
             ToolbarButton(Icons.Filled.ArrowForward, "Adelante", dark, enabled = canGoForward, onClick = onForward)
             ToolbarButton(Icons.Filled.Add, "Nueva pestaña", dark, onClick = onNewTab, emphasized = true, accent = accent)
             ToolbarButton(if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, "Marcador", dark, onClick = onBookmark)
+            ToolbarButton(
+                if (isFullScreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                "Pantalla completa",
+                dark,
+                enabled = canGoFullscreen,
+                onClick = onFullscreen
+            )
             ToolbarButton(Icons.Filled.MoreVert, "Menú", dark, onClick = onMenu)
         }
     }
@@ -992,7 +1121,7 @@ private fun SearchOverlay(
                 if (privateMode) Icon(Icons.Filled.Lock, contentDescription = "Modo incógnito", tint = Color(0xFF9C9FB7))
             }
             Spacer(Modifier.height(13.dp))
-            GlassPanel(Modifier.fillMaxWidth().height(62.dp), accent, dark, stronger = true) {
+            GlassPanel(Modifier.fillMaxWidth().height(62.dp), accent, dark, stronger = true, liquidGlass = true) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, contentDescription = null, tint = accent)
                     Spacer(Modifier.width(10.dp))
@@ -1094,38 +1223,55 @@ private fun GlassPanel(
     dark: Boolean,
     stronger: Boolean = false,
     cornerRadius: Dp = 24.dp,
+    liquidGlass: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
-    val alpha = if (stronger) 0.24f else 0.15f
-    Box(
-        modifier = modifier
-            .shadow(if (stronger) 21.dp else 13.dp, shape, clip = false)
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (dark) alpha else .48f),
-                        tint.copy(alpha = if (dark) alpha * .92f else .16f),
-                        (if (dark) Color(0xFF34374F) else Color.White).copy(alpha = if (dark) .27f else .62f)
-                    )
+    val panelShape = RoundedCornerShape(cornerRadius)
+    val hazeState = LocalNovaHazeState.current
+    val useOpticalGlass = liquidGlass && hazeState != null
+    val materialTint = tint
+    val glassStyle = remember(materialTint, dark, stronger, cornerRadius) {
+        GlassStyle.regular.then {
+            shape(panelShape)
+            this.tint(materialTint.copy(alpha = if (dark) 0.13f else 0.11f))
+            optics(
+                GlassOptics.regular.copy(
+                    refractionStrength = if (stronger) 0.86f else 0.74f
                 )
             )
-            .border(
-                BorderStroke(
-                    1.dp,
+            specularIntensity(if (stronger) 0.82f else 0.68f)
+            ambientResponse(if (stronger) 0.48f else 0.34f)
+            edgeShadow(Color.Black.copy(alpha = if (dark) 0.28f else 0.18f))
+            // Remove the hard grey/black outline that looked like a flat border.
+            edgeOutline(Color.Transparent, 0.dp)
+            rimHighlight(if (dark) 0.42f else 0.58f, 1.4.dp, 0.12f)
+            chromaticAberrationStrength(if (stronger) 0.13f else 0.08f)
+            edgeSoftness(10.dp)
+        }
+    }
+    val surfaceModifier = modifier
+        .shadow(if (stronger) 22.dp else 14.dp, panelShape, clip = false)
+        .then(
+            if (useOpticalGlass) {
+                Modifier.hazeGlass(
+                    input = HazeInput.Backdrop(hazeState!!),
+                    style = glassStyle
+                )
+            } else {
+                Modifier.clip(panelShape).background(
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = if (dark) .48f else .92f),
-                            tint.copy(alpha = if (stronger) .42f else .30f),
-                            Color.White.copy(alpha = if (dark) .15f else .55f)
+                            Color.White.copy(alpha = if (dark) 0.23f else 0.62f),
+                            materialTint.copy(alpha = if (dark) 0.17f else 0.20f),
+                            (if (dark) Color(0xFF25283C) else Color.White).copy(alpha = if (dark) 0.34f else 0.80f)
                         )
                     )
-                ),
-                shape
-            )
-    ) {
-        // Soft color bloom and layered specular reflections create the liquid-glass finish.
+                )
+            }
+        )
+        .clip(panelShape)
+    Box(modifier = surfaceModifier) {
+        // Refracted colour bloom, upper specular reflection, and a soft lower inner shade.
         Box(
             Modifier.size(112.dp).align(Alignment.TopEnd)
                 .background(
@@ -1145,23 +1291,23 @@ private fun GlassPanel(
                 )
         )
         Box(
-            Modifier.fillMaxWidth().height(1.dp).align(Alignment.TopCenter)
+            Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter)
                 .background(
                     Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = if (dark) .78f else .95f),
-                            tint.copy(alpha = .55f),
+                            Color.White.copy(alpha = if (dark) .88f else .96f),
+                            tint.copy(alpha = .50f),
                             Color.Transparent
                         )
                     )
                 )
         )
         Box(
-            Modifier.fillMaxWidth().height(1.dp).align(Alignment.BottomCenter)
+            Modifier.fillMaxWidth().height(13.dp).align(Alignment.BottomCenter)
                 .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, tint.copy(alpha = .42f), Color.Transparent)
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = if (dark) .18f else .08f))
                     )
                 )
         )
