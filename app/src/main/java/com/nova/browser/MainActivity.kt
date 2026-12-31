@@ -358,8 +358,11 @@ private fun NovaBrowserApp(
         tabGridVisible = false
     }
 
-    BackHandler(enabled = isFullScreen || searchExpanded || tabGridVisible || bookmarksVisible || historyVisible || settingsVisible || menuExpanded) {
+    BackHandler(enabled = isFullScreen || searchExpanded || tabGridVisible || bookmarksVisible || historyVisible || settingsVisible || menuExpanded || (!onboardingCompleted && !privateMode)) {
         when {
+            !onboardingCompleted && !privateMode -> {
+                if (onboardingStep > 0) onboardingStep-- else finishOnboarding()
+            }
             isFullScreen -> isFullScreen = false
             searchExpanded -> searchExpanded = false
             tabGridVisible -> tabGridVisible = false
