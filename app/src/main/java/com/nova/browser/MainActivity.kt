@@ -815,7 +815,7 @@ private fun TabsGrid(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Pestañas", color = if (dark) Color.White else Color(0xFF202033), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text("\${tabs.size} abiertas", color = if (dark) Color.White.copy(alpha = .6f) else Color.DarkGray, fontSize = 12.sp)
+            Text("${tabs.size} abiertas", color = if (dark) Color.White.copy(alpha = .6f) else Color.DarkGray, fontSize = 12.sp)
         }
         Spacer(Modifier.height(12.dp))
         LazyVerticalGrid(columns = GridCells.Fixed(2), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -835,7 +835,7 @@ private fun TabsGrid(
                         }
                         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = if (dark) .07f else .38f))) {
                             tab.preview?.let { bitmap ->
-                                Image(bitmap.asImageBitmap(), contentDescription = "Vista previa de \${tab.title}", modifier = Modifier.fillMaxSize())
+                                Image(bitmap.asImageBitmap(), contentDescription = "Vista previa de ${tab.title}", modifier = Modifier.fillMaxSize())
                             } ?: Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tab.themeColor.copy(alpha = .65f), accent.copy(alpha = .35f)))), contentAlignment = Alignment.Center) {
                                 Text(if (tab.url.isBlank()) "NOVA" else tab.url.take(32), color = Color.White, fontSize = 11.sp, maxLines = 2)
                             }
