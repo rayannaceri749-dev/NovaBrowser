@@ -25,7 +25,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,6 +39,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,6 +113,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -326,6 +332,7 @@ private fun NovaBrowserApp(
                 onShowGrid = { tabGridVisible = true }
             )
 
+            // The page occupies the full content area; glass controls float above it.
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     tabGridVisible -> TabsGrid(
@@ -371,43 +378,52 @@ private fun NovaBrowserApp(
                         }
                     }
                 }
-            }
 
-            AddressCapsule(
-                text = selectedTab.url.ifBlank { if (privateMode) "Buscar en modo incógnito" else "Buscar o escribir una dirección" },
-                accent = accent,
-                dark = dark,
-                privateMode = privateMode,
-                onClick = { searchExpanded = true }
-            )
-            Spacer(Modifier.height(8.dp))
-            BottomToolbar(
-                accent = accent,
-                dark = dark,
-                canGoBack = selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true,
-                canGoForward = selectedTab.webView?.canGoForward() == true,
-                isBookmarked = !privateMode && bookmarkEntries.any { it.url == selectedTab.url },
-                onBack = { selectedTab.webView?.goBack() },
-                onForward = { selectedTab.webView?.goForward() },
-                onNewTab = ::newTab,
-                onBookmark = {
-                    if (privateMode) {
-                        Toast.makeText(context, "Los marcadores no se guardan en modo incógnito", Toast.LENGTH_SHORT).show()
-                    } else if (selectedTab.url.isNotBlank()) {
-                        BrowserStorage.addBookmark(context, selectedTab.title, selectedTab.url)
-                        bookmarksRefresh++
-                        Toast.makeText(context, "Marcador guardado", Toast.LENGTH_SHORT).show()
+                AnimatedVisibility(
+                    visible = !searchExpanded && !tabGridVisible && !bookmarksVisible && !historyVisible && !settingsVisible,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 2 }
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        AddressCapsule(
+                            text = selectedTab.url.ifBlank { if (privateMode) "Buscar en modo incógnito" else "Buscar o escribir una dirección" },
+                            accent = accent,
+                            dark = dark,
+                            privateMode = privateMode,
+                            onClick = { searchExpanded = true }
+                        )
+                        Spacer(Modifier.height(9.dp))
+                        BottomToolbar(
+                            accent = accent,
+                            dark = dark,
+                            canGoBack = selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true,
+                            canGoForward = selectedTab.webView?.canGoForward() == true,
+                            isBookmarked = !privateMode && bookmarkEntries.any { it.url == selectedTab.url },
+                            onBack = { selectedTab.webView?.goBack() },
+                            onForward = { selectedTab.webView?.goForward() },
+                            onNewTab = ::newTab,
+                            onBookmark = {
+                                if (privateMode) {
+                                    Toast.makeText(context, "Los marcadores no se guardan en modo incógnito", Toast.LENGTH_SHORT).show()
+                                } else if (selectedTab.url.isNotBlank()) {
+                                    BrowserStorage.addBookmark(context, selectedTab.title, selectedTab.url)
+                                    bookmarksRefresh++
+                                    Toast.makeText(context, "Marcador guardado", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onMenu = { menuExpanded = true }
+                        )
                     }
-                },
-                onMenu = { menuExpanded = true }
-            )
+                }
+            }
         }
 
         if (menuExpanded && !searchExpanded) {
             Box(Modifier.fillMaxSize().zIndex(20f)) {
                 Box(Modifier.fillMaxSize().clickable { menuExpanded = false })
                 GlassPanel(
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 132.dp).width(258.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 166.dp).width(258.dp),
                     tint = if (privateMode) Color(0xFF777A91) else accent,
                     dark = dark,
                     stronger = true
@@ -542,7 +558,7 @@ private fun TabStrip(
             items(tabs, key = { it.id }) { tab ->
                 val selected = tab.id == selectedTabId
                 GlassPanel(
-                    modifier = Modifier.height(38.dp).width(138.dp).clickable { onSelect(tab.id) },
+                    modifier = Modifier.height(38.dp).width(if (selected) 150.dp else 130.dp).animateContentSize(tween(240, easing = FastOutSlowInEasing)).clickable { onSelect(tab.id) },
                     tint = if (selected) accent else Color.Gray,
                     dark = dark,
                     stronger = selected
@@ -627,6 +643,8 @@ private fun BrowserWebView(tab: BrowserTab, privateMode: Boolean, onPageVisited:
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    databaseEnabled = true
+                    mediaPlaybackRequiresUserGesture = false
                     useWideViewPort = true
                     loadWithOverviewMode = true
                     cacheMode = WebSettings.LOAD_DEFAULT
@@ -636,7 +654,12 @@ private fun BrowserWebView(tab: BrowserTab, privateMode: Boolean, onPageVisited:
                     setSupportMultipleWindows(false)
                     javaScriptCanOpenWindowsAutomatically = false
                     if (android.os.Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
+                    // Present a regular mobile Chrome-compatible user agent to sites that reject embedded WebViews.
+                    userAgentString = userAgentString.replace("; wv", "")
                 }
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val scheme = request.url.scheme?.lowercase()
@@ -811,11 +834,19 @@ private fun ToolbarButton(
         !enabled -> (if (dark) Color.White else Color.DarkGray).copy(alpha = .28f)
         else -> if (dark) Color.White.copy(alpha = .92f) else Color(0xFF242638)
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 680f),
+        label = "toolbar-button-scale"
+    )
     Box(
         modifier = Modifier.size(if (emphasized) 43.dp else 42.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(if (emphasized) Brush.linearGradient(listOf(accent, Color(0xFF9A69F2))) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(21.dp))
@@ -1045,17 +1076,17 @@ private fun GlassPanel(
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val alpha = if (stronger) 0.19f else 0.11f
+    val alpha = if (stronger) 0.24f else 0.15f
     Box(
         modifier = modifier
-            .shadow(if (stronger) 17.dp else 11.dp, shape, clip = false)
+            .shadow(if (stronger) 21.dp else 13.dp, shape, clip = false)
             .clip(shape)
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = if (dark) alpha else .55f),
-                        tint.copy(alpha = if (dark) alpha * .9f else .18f),
-                        (if (dark) Color(0xFF303248) else Color.White).copy(alpha = if (dark) .22f else .65f)
+                        Color.White.copy(alpha = if (dark) alpha else .48f),
+                        tint.copy(alpha = if (dark) alpha * .92f else .16f),
+                        (if (dark) Color(0xFF34374F) else Color.White).copy(alpha = if (dark) .27f else .62f)
                     )
                 )
             )
@@ -1064,19 +1095,54 @@ private fun GlassPanel(
                     1.dp,
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = if (dark) .32f else .8f),
-                            tint.copy(alpha = .28f),
-                            Color.White.copy(alpha = if (dark) .09f else .45f)
+                            Color.White.copy(alpha = if (dark) .48f else .92f),
+                            tint.copy(alpha = if (stronger) .42f else .30f),
+                            Color.White.copy(alpha = if (dark) .15f else .55f)
                         )
                     )
                 ),
                 shape
             )
     ) {
+        // Soft color bloom and layered specular reflections create the liquid-glass finish.
         Box(
-            Modifier.size(76.dp).align(Alignment.TopEnd)
-                .background(tint.copy(alpha = if (dark) .13f else .09f), CircleShape)
-                .blur(28.dp)
+            Modifier.size(112.dp).align(Alignment.TopEnd)
+                .background(
+                    Brush.radialGradient(
+                        listOf(tint.copy(alpha = if (dark) .24f else .16f), Color.Transparent)
+                    ),
+                    CircleShape
+                )
+                .blur(30.dp)
+        )
+        Box(
+            Modifier.fillMaxWidth().height(22.dp).align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = if (dark) .16f else .34f), Color.Transparent)
+                    )
+                )
+        )
+        Box(
+            Modifier.fillMaxWidth().height(1.dp).align(Alignment.TopCenter)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (dark) .78f else .95f),
+                            tint.copy(alpha = .55f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+        Box(
+            Modifier.fillMaxWidth().height(1.dp).align(Alignment.BottomCenter)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, tint.copy(alpha = .42f), Color.Transparent)
+                    )
+                )
         )
         content()
     }
