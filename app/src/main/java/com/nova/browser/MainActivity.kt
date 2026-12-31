@@ -88,6 +88,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -113,6 +115,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -130,10 +133,24 @@ private class BrowserTab(val id: Long) {
     var requestedUrl: String = ""
 }
 
+private object IncognitoWebViewProfile {
+    private var suffixConfigured = false
+
+    fun configureBeforeFirstWebView() {
+        if (android.os.Build.VERSION.SDK_INT < 28 || suffixConfigured) return
+        synchronized(this) {
+            if (!suffixConfigured) {
+                WebView.setDataDirectorySuffix("nova_browser_private")
+                suffixConfigured = true
+            }
+        }
+    }
+}
+
 open class BrowserActivity(private val privateMode: Boolean) : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         if (privateMode && android.os.Build.VERSION.SDK_INT >= 28) {
-            WebView.setDataDirectorySuffix("nova_browser_private")
+            IncognitoWebViewProfile.configureBeforeFirstWebView()
         }
         super.onCreate(savedInstanceState)
         window.statusBarColor = AndroidColor.rgb(17, 18, 30)
@@ -206,6 +223,21 @@ private fun NovaBrowserApp(
         if (privateMode) emptyList() else BrowserStorage.history(context)
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            tabs.forEach { tab ->
+                runCatching {
+                    tab.webView?.let { view ->
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.stopLoading()
+                        view.destroy()
+                    }
+                }
+                tab.webView = null
+            }
+        }
+    }
+
     val dark = privateMode || androidx.compose.foundation.isSystemInDarkTheme()
     val fallbackAccent = if (privateMode) Color(0xFF72758C) else Color(0xFF7167E8)
     val accent = selectedTab.themeColor.takeIf { selectedTab.url.isNotBlank() } ?: fallbackAccent
@@ -258,7 +290,7 @@ private fun NovaBrowserApp(
             menuExpanded -> menuExpanded = false
         }
     }
-    BackHandler(enabled = !searchExpanded && !tabGridVisible && !bookmarksVisible && !historyVisible && !settingsVisible && selectedTab.webView?.canGoBack() == true) {
+    BackHandler(enabled = !searchExpanded && !tabGridVisible && !bookmarksVisible && !historyVisible && !settingsVisible && selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true) {
         selectedTab.webView?.goBack()
     }
 
@@ -310,13 +342,15 @@ private fun NovaBrowserApp(
                         dark = dark,
                         onSearch = { searchExpanded = true }
                     )
-                    else -> BrowserWebView(
-                        tab = selectedTab,
-                        privateMode = privateMode,
-                        onPageVisited = { title, url ->
-                            if (!privateMode) BrowserStorage.addHistory(context, title, url)
-                        }
-                    )
+                    else -> key(selectedTab.id) {
+                        BrowserWebView(
+                            tab = selectedTab,
+                            privateMode = privateMode,
+                            onPageVisited = { title, url ->
+                                if (!privateMode) BrowserStorage.addHistory(context, title, url)
+                            }
+                        )
+                    }
                 }
 
                 selectedTab.errorMessage?.let { message ->
@@ -350,7 +384,7 @@ private fun NovaBrowserApp(
             BottomToolbar(
                 accent = accent,
                 dark = dark,
-                canGoBack = selectedTab.webView?.canGoBack() == true,
+                canGoBack = selectedTab.url.isNotBlank() && selectedTab.webView?.canGoBack() == true,
                 canGoForward = selectedTab.webView?.canGoForward() == true,
                 isBookmarked = !privateMode && bookmarkEntries.any { it.url == selectedTab.url },
                 onBack = { selectedTab.webView?.goBack() },
@@ -415,7 +449,13 @@ private fun NovaBrowserApp(
                             menuExpanded = false; selectedTab.webView?.reload()
                         }
                         BrowserMenuRow(Icons.Filled.Home, "Inicio", dark) {
-                            menuExpanded = false; newTab()
+                            menuExpanded = false
+                            selectedTab.url = ""
+                            selectedTab.title = "Nueva pestaña"
+                            selectedTab.requestedUrl = ""
+                            selectedTab.errorMessage = null
+                            selectedTab.progress = 0
+                            selectedTab.loading = false
                         }
                         BrowserMenuRow(Icons.Filled.Settings, "Ajustes", dark) {
                             menuExpanded = false; settingsVisible = true
@@ -527,7 +567,8 @@ private fun TabStrip(
         GlassPanel(
             modifier = Modifier.size(37.dp).clickable(onClick = onShowGrid),
             tint = accent,
-            dark = dark
+            dark = dark,
+            cornerRadius = 10.dp
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(tabs.size.toString(), color = if (dark) Color.White else Color.DarkGray, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -1000,9 +1041,10 @@ private fun GlassPanel(
     tint: Color,
     dark: Boolean,
     stronger: Boolean = false,
+    cornerRadius: Dp = 24.dp,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     val alpha = if (stronger) 0.19f else 0.11f
     Box(
         modifier = modifier
