@@ -379,7 +379,7 @@ private fun NovaBrowserApp(
                     }
                 }
 
-                AnimatedVisibility(
+                FloatingControlsVisibility(
                     visible = !searchExpanded && !tabGridVisible && !bookmarksVisible && !historyVisible && !settingsVisible,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 2 },
@@ -536,6 +536,25 @@ private fun NovaBrowserApp(
                 confirmButton = { TextButton(onClick = { settingsVisible = false }) { Text("Cerrar") } }
             )
         }
+    }
+}
+
+
+@Composable
+private fun FloatingControlsVisibility(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    // Keep this top-level call outside ColumnScope/RowScope receivers so
+    // Kotlin cannot select the wrong AnimatedVisibility DSL overload.
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 2 },
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(200)) { it / 2 }
+    ) {
+        content()
     }
 }
 
